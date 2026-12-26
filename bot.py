@@ -58,7 +58,9 @@ def render_table(exchange_id: str, timeframe: str, results: list[SignalResult]) 
     table.add_column("Price", justify="right", style="white")
     table.add_column("Signal", justify="center", style="bold")
     table.add_column("Score", justify="right")
-    table.add_column("RSI (14)", justify="right")
+    table.add_column("Conf %", justify="right")
+    table.add_column("RSI", justify="right")
+    table.add_column("ADX", justify="right")
     table.add_column("Reasons", style="dim")
 
     for res in results:
@@ -74,7 +76,9 @@ def render_table(exchange_id: str, timeframe: str, results: list[SignalResult]) 
             f"${res.price:,.4f}" if res.price < 10 else f"${res.price:,.2f}",
             action_str,
             f"{res.score:+d}",
+            f"{res.confidence}%",
             f"{res.rsi:.1f}",
+            f"{res.adx:.1f}",
             " | ".join(res.reasons[:3]),
         )
 
@@ -89,7 +93,11 @@ def run_scan(exchange: ccxt.Exchange, symbols: list[str], timeframe: str) -> Non
         try:
             df = fetch_ohlcv(exchange, symbol, timeframe, config.CANDLE_LIMIT)
             df = add_indicators(df, config)
-            res = evaluate_signal(symbol, df, config)
+
+            htf_df = fetch_ohlcv(exchange, symbol, config.HIGHER_TIMEFRAME, config.CANDLE_LIMIT)
+            htf_df = add_indicators(htf_df, config)
+
+            res = evaluate_signal(symbol, df, config, htf_df=htf_df)
             results.append(res)
 
             if res.action in ("BUY", "SELL"):

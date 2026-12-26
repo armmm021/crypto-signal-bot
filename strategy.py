@@ -1,7 +1,7 @@
-"""Multi-indicator confluence strategy for BUY / SELL / HOLD signals."""
+"""Multi-indicator, multi-timeframe confluence strategy for high-conviction BUY / SELL / HOLD signals."""
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 import pandas as pd
 
 
@@ -11,15 +11,31 @@ class SignalResult:
     price: float
     action: str  # "BUY", "SELL", "HOLD"
     score: int  # Positive = bullish, Negative = bearish
+    confidence: int  # 0-95%
     rsi: float
+    adx: float
     reasons: List[str]
 
 
-def evaluate_signal(symbol: str, df: pd.DataFrame, config) -> SignalResult:
-    """Evaluate the latest closed/current candle for buy/sell confluence."""
+def evaluate_signal(
+    symbol: str,
+    df: pd.DataFrame,
+    config,
+    htf_df: Optional[pd.DataFrame] = None,
+) -> SignalResult:
+    """Evaluate the latest candle with ADX, volume, and higher-timeframe confirmation."""
     if len(df) < 2:
         last = df.iloc[-1]
-        return SignalResult(symbol, float(last["close"]), "HOLD", 0, float(last.get("rsi", 50.0)), ["Insufficient data"])
+        return SignalResult(
+            symbol,
+            float(last["close"]),
+            "HOLD",
+            0,
+            0,
+            float(last.get("rsi", 50.0)),
+            float(last.get("adx", 0.0)),
+            ["Insufficient data"],
+        )
 
     prev = df.iloc[-2]
     curr = df.iloc[-1]
@@ -36,27 +52,27 @@ def evaluate_signal(symbol: str, df: pd.DataFrame, config) -> SignalResult:
         reasons.append(f"EMA {config.EMA_FAST} crossed below EMA {config.EMA_SLOW}")
     elif curr["ema_fast"] > curr["ema_slow"]:
         score += 1
-        reasons.append(f"Bullish EMA alignment ({config.EMA_FAST} > {config.EMA_SLOW})")
+        reasons.append(f"Bullish EMA ({config.EMA_FAST} > {config.EMA_SLOW})")
     else:
         score -= 1
-        reasons.append(f"Bearish EMA alignment ({config.EMA_FAST} < {config.EMA_SLOW})")
+        reasons.append(f"Bearish EMA ({config.EMA_FAST} < {config.EMA_SLOW})")
 
     # 2. Price vs Trend EMA (50)
     if curr["close"] > curr["ema_trend"]:
         score += 1
-        reasons.append(f"Price above EMA {config.EMA_TREND} trend")
+        reasons.append(f"Price > EMA {config.EMA_TREND}")
     else:
         score -= 1
-        reasons.append(f"Price below EMA {config.EMA_TREND} trend")
+        reasons.append(f"Price < EMA {config.EMA_TREND}")
 
     # 3. RSI Momentum
     rsi = float(curr["rsi"]) if pd.notna(curr["rsi"]) else 50.0
     if rsi <= config.RSI_OVERSOLD:
         score += 2
-        reasons.append(f"RSI oversold ({rsi:.1f} <= {config.RSI_OVERSOLD})")
+        reasons.append(f"RSI oversold ({rsi:.1f})")
     elif rsi >= config.RSI_OVERBOUGHT:
         score -= 2
-        reasons.append(f"RSI overbought ({rsi:.1f} >= {config.RSI_OVERBOUGHT})")
+        reasons.append(f"RSI overbought ({rsi:.1f})")
 
     # 4. MACD Crossover
     if prev["macd"] <= prev["macd_signal"] and curr["macd"] > curr["macd_signal"]:
@@ -73,24 +89,52 @@ def evaluate_signal(symbol: str, df: pd.DataFrame, config) -> SignalResult:
     # 5. Bollinger Bands
     if pd.notna(curr["bb_lower"]) and curr["close"] <= curr["bb_lower"]:
         score += 1
-        reasons.append("Price at/below lower Bollinger Band")
+        reasons.append("At lower Bollinger Band")
     elif pd.notna(curr["bb_upper"]) and curr["close"] >= curr["bb_upper"]:
         score -= 1
-        reasons.append("Price at/above upper Bollinger Band")
+        reasons.append("At upper Bollinger Band")
 
-    # Decision threshold
-    if score >= 3:
-        action = "BUY"
-    elif score <= -3:
-        action = "SELL"
-    else:
-        action = "HOLD"
+    # 6. ADX Trend Strength Filter
+    adx = float(curr["adx"]) if pd.notna(curr["adx"]) else 0.0
+    weak_trend = adx < config.ADX_MIN_TREND
+    if weak_trend:
+        reasons.append(f"Weak trend (ADX {adx:.1f} < {config.ADX_MIN_TREND})")
+
+    # 7. Volume Confirmation
+    vol_ok = True
+    if pd.notna(curr["volume_ma"]) and curr["volume_ma"] > 0:
+        if curr["volume"] < curr["volume_ma"]:
+            vol_ok = False
+            reasons.append("Low volume (< 20-MA)")
+        else:
+            reasons.append("Volume confirmed")
+
+    # 8. Higher Timeframe (HTF) Trend Alignment
+    htf_bullish = None
+    if htf_df is not None and len(htf_df) > 0:
+        htf_last = htf_df.iloc[-1]
+        htf_bullish = bool(htf_last["close"] > htf_last["ema_trend"])
+        reasons.append(f"{config.HIGHER_TIMEFRAME} {'uptrend' if htf_bullish else 'downtrend'}")
+
+    # Final High-Conviction Decision
+    threshold = getattr(config, "MIN_SCORE_THRESHOLD", 4)
+    action = "HOLD"
+
+    if not weak_trend and vol_ok:
+        if score >= threshold and (htf_bullish is None or htf_bullish):
+            action = "BUY"
+        elif score <= -threshold and (htf_bullish is None or not htf_bullish):
+            action = "SELL"
+
+    confidence = min(95, max(10, int((abs(score) / 7.0) * 100))) if action != "HOLD" else int((abs(score) / 7.0) * 50)
 
     return SignalResult(
         symbol=symbol,
         price=float(curr["close"]),
         action=action,
         score=score,
+        confidence=confidence,
         rsi=rsi,
+        adx=adx,
         reasons=reasons,
     )
