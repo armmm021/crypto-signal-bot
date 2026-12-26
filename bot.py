@@ -51,17 +51,28 @@ def fetch_ohlcv(exchange: ccxt.Exchange, symbol: str, timeframe: str, limit: int
     return df
 
 
+def make_sparkline(prices: list[float]) -> str:
+    """Render a compact Unicode sparkline chart for recent closing prices."""
+    if not prices:
+        return ""
+    blocks = "▁▂▃▄▅▆▇█"
+    lo, hi = min(prices), max(prices)
+    span = hi - lo if hi != lo else 1e-9
+    chars = [blocks[min(7, int(((p - lo) / span) * 7))] for p in prices]
+    color = "green" if prices[-1] >= prices[0] else "red"
+    return f"[{color}]{''.join(chars)}[/{color}]"
+
+
 def render_table(exchange_id: str, timeframe: str, results: list[SignalResult]) -> None:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    table = Table(title=f"Crypto Signal Bot ({exchange_id.upper()} | {timeframe}) - {now}")
+    table = Table(title=f"Day-Trading Signal Bot ({exchange_id.upper()} | {timeframe}) - {now}")
     table.add_column("Symbol", style="cyan", no_wrap=True)
     table.add_column("Price", justify="right", style="white")
+    table.add_column("24-Candle Chart", no_wrap=True)
     table.add_column("Signal", justify="center", style="bold")
-    table.add_column("Score", justify="right")
     table.add_column("Conf %", justify="right")
-    table.add_column("RSI", justify="right")
-    table.add_column("ADX", justify="right")
-    table.add_column("Reasons", style="dim")
+    table.add_column("TP / SL", justify="right")
+    table.add_column("Hold / Exit Guidance", style="dim")
 
     for res in results:
         if res.action == "BUY":
@@ -71,15 +82,20 @@ def render_table(exchange_id: str, timeframe: str, results: list[SignalResult]) 
         else:
             action_str = "[yellow]HOLD[/yellow]"
 
+        if res.take_profit is not None and res.stop_loss is not None:
+            fmt = ",.4f" if res.price < 10 else ",.2f"
+            tp_sl_str = f"[green]${res.take_profit:{fmt}}[/green] / [red]${res.stop_loss:{fmt}}[/red]"
+        else:
+            tp_sl_str = "-"
+
         table.add_row(
             res.symbol,
             f"${res.price:,.4f}" if res.price < 10 else f"${res.price:,.2f}",
+            make_sparkline(res.closes),
             action_str,
-            f"{res.score:+d}",
             f"{res.confidence}%",
-            f"{res.rsi:.1f}",
-            f"{res.adx:.1f}",
-            " | ".join(res.reasons[:3]),
+            tp_sl_str,
+            res.hold_guidance,
         )
 
     console.print(table)

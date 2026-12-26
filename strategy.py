@@ -14,6 +14,10 @@ class SignalResult:
     confidence: int  # 0-95%
     rsi: float
     adx: float
+    stop_loss: Optional[float]
+    take_profit: Optional[float]
+    hold_guidance: str
+    closes: List[float]
     reasons: List[str]
 
 
@@ -128,13 +132,35 @@ def evaluate_signal(
 
     confidence = min(95, max(10, int((abs(score) / 7.0) * 100))) if action != "HOLD" else int((abs(score) / 7.0) * 50)
 
+    atr = float(curr["atr"]) if pd.notna(curr.get("atr")) else float(curr["close"]) * 0.01
+    price = float(curr["close"])
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+
+    if action == "BUY":
+        stop_loss = price - (1.5 * atr)
+        take_profit = price + (3.0 * atr)
+        hold_guidance = "Hold until TP hit, SL hit, or signal flips SELL"
+    elif action == "SELL":
+        stop_loss = price + (1.5 * atr)
+        take_profit = price - (3.0 * atr)
+        hold_guidance = "Exit long / Short until TP, SL, or BUY"
+    else:
+        hold_guidance = "Wait for high-conviction setup"
+
+    closes = [float(x) for x in df["close"].tail(24).tolist()]
+
     return SignalResult(
         symbol=symbol,
-        price=float(curr["close"]),
+        price=price,
         action=action,
         score=score,
         confidence=confidence,
         rsi=rsi,
         adx=adx,
+        stop_loss=stop_loss,
+        take_profit=take_profit,
+        hold_guidance=hold_guidance,
+        closes=closes,
         reasons=reasons,
     )

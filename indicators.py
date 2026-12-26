@@ -46,6 +46,7 @@ def add_indicators(df: pd.DataFrame, config) -> pd.DataFrame:
     tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
 
     atr = tr.ewm(alpha=1 / config.ADX_PERIOD, min_periods=config.ADX_PERIOD, adjust=False).mean()
+    df["atr"] = atr
     plus_di = 100 * (plus_dm.ewm(alpha=1 / config.ADX_PERIOD, min_periods=config.ADX_PERIOD, adjust=False).mean() / atr.replace(0, float("nan")))
     minus_di = 100 * (minus_dm.ewm(alpha=1 / config.ADX_PERIOD, min_periods=config.ADX_PERIOD, adjust=False).mean() / atr.replace(0, float("nan")))
     dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))

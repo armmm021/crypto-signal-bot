@@ -2,8 +2,8 @@
 
 EXCHANGE_ID = "kraken"  # Any CCXT exchange: kraken, coinbase, binance, bybit, okx
 SYMBOLS = ["BTC/USD", "ETH/USD", "SOL/USD"]
-TIMEFRAME = "1h"  # 1m, 5m, 15m, 1h, 4h, 1d
-HIGHER_TIMEFRAME = "4h"  # Higher timeframe for trend confirmation
+TIMEFRAME = "15m"  # Day-trading timeframe (1m, 5m, 15m, 1h, 4h, 1d)
+HIGHER_TIMEFRAME = "1h"  # Higher timeframe for trend confirmation
 CANDLE_LIMIT = 100
 POLL_INTERVAL_SECONDS = 60
 
